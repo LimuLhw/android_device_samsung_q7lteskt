@@ -1,0 +1,150 @@
+--- a/security/selinux/hooks.c
++++ b/security/selinux/hooks.c
+@@ -405,6 +405,15 @@
+ 	if (strncmp(sb->s_type->name, "sysfs", sizeof("sysfs")) == 0)
+ 		sbsec->flags |= SE_SBLABELSUPP;
+ 
++	/*
++	 * Special handling for rootfs. Is genfs but supports
++	 * setting SELinux context on in-core inodes.
++	 * (backport of upstream "selinux: Permit relabeling of rootfs",
++	 *  needed by Android 7.x init: restorecon /init)
++	 */
++	if (strncmp(sb->s_type->name, "rootfs", sizeof("rootfs")) == 0)
++		sbsec->flags |= SE_SBLABELSUPP;
++
+ 	/* Initialize the root inode. */
+ 	rc = inode_doinit_with_dentry(root_inode, root);
+ 
+--- a/arch/arm/mm/mmap.c
++++ b/arch/arm/mm/mmap.c
+@@ -255,14 +255,22 @@
+ 	return addr;
+ }
+ 
++/*
++ * Backport of upstream "arm: mm: support ARCH_MMAP_RND_BITS" (Linux 4.5):
++ * exposes /proc/sys/vm/mmap_rnd_bits, which Android 7.x init requires.
++ */
++const int mmap_rnd_bits_min = 8;
++const int mmap_rnd_bits_max = 16;	/* VMSPLIT_3G */
++int mmap_rnd_bits __read_mostly = 8;
++
+ void arch_pick_mmap_layout(struct mm_struct *mm)
+ {
+ 	unsigned long random_factor = 0UL;
+ 
+-	/* 8 bits of randomness in 20 address space bits */
++	/* mmap_rnd_bits bits of randomness in the page-aligned address space */
+ 	if ((current->flags & PF_RANDOMIZE) &&
+ 	    !(current->personality & ADDR_NO_RANDOMIZE))
+-		random_factor = (get_random_int() % (1 << 8)) << PAGE_SHIFT;
++		random_factor = (get_random_int() & ((1UL << mmap_rnd_bits) - 1)) << PAGE_SHIFT;
+ 
+ 	if (mmap_is_legacy()) {
+ 		mm->mmap_base = TASK_UNMAPPED_BASE + random_factor;
+--- a/kernel/sysctl.c
++++ b/kernel/sysctl.c
+@@ -122,6 +122,12 @@
+ static int neg_one = -1;
+ #endif
+ 
++#ifdef CONFIG_ARM
++extern int mmap_rnd_bits;
++extern const int mmap_rnd_bits_min;
++extern const int mmap_rnd_bits_max;
++#endif
++
+ static int zero;
+ static int __maybe_unused one = 1;
+ static int __maybe_unused two = 2;
+@@ -1331,6 +1337,17 @@
+ 		.proc_handler	= proc_dointvec_jiffies,
+ 	},
+ #endif
++#ifdef CONFIG_ARM
++	{
++		.procname	= "mmap_rnd_bits",
++		.data		= &mmap_rnd_bits,
++		.maxlen		= sizeof(mmap_rnd_bits),
++		.mode		= 0600,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= (void *)&mmap_rnd_bits_min,
++		.extra2		= (void *)&mmap_rnd_bits_max,
++	},
++#endif
+ #ifdef CONFIG_MMU
+ 	{
+ 		.procname	= "mmap_min_addr",
+--- a/arch/arm/mach-msm/restart.c
++++ b/arch/arm/mach-msm/restart.c
+@@ -12,6 +12,7 @@
+  */
+ 
+ #include <linux/module.h>
++#include <linux/sched.h>
+ #include <linux/moduleparam.h>
+ #include <linux/kernel.h>
+ #include <linux/init.h>
+@@ -211,6 +212,14 @@
+ 	}
+ #endif
+ 
++	/* Clear the IMEM restart reason too, so a stale "recovery" (0x77665502)
++	 * is not seen by the bootloader on the next power-on. */
++	if (!restart_reason)
++		restart_reason = ioremap_nocache((unsigned long)(MSM_IMEM_BASE \
++						+ RESTART_REASON_ADDR), SZ_4K);
++	if (restart_reason)
++		__raw_writel(0x00000000, restart_reason);
++
+ #ifdef CONFIG_MSM_DLOAD_MODE
+ 	set_dload_mode(0);
+ #endif
+@@ -338,6 +347,20 @@
+ 						+ RESTART_REASON_ADDR), SZ_4K);
+ #endif
+ 
++	/* Android 7.x init passes "" for a plain "reboot": treat it as no command
++	 * (normal boot, 0x12345678) instead of the unknown-command value 0x77665501. */
++	if (cmd != NULL && cmd[0] == '\0')
++		cmd = NULL;
++
++#ifdef Q7_DBG_REBOOT_TO_DLOAD
++	/* debug: stop the recovery boot loop in download mode (warm reset keeps sec_log/last_kmsg) */
++	printk(KERN_EMERG "Q7DBG: restart cmd='%s' by %s (pid %d)\n",
++	       cmd ? cmd : "(null)", current->comm, current->pid);
++	if (cmd != NULL && !strncmp(cmd, "recovery", 8)) {
++		printk(KERN_EMERG "Q7DBG: recovery -> download\n");
++		cmd = "download";
++	}
++#endif
+ 	if (cmd != NULL) {
+ 		if (!strncmp(cmd, "bootloader", 10)) {
+ 			__raw_writel(0x77665500, restart_reason);
+--- a/fs/Makefile
++++ b/fs/Makefile
+@@ -78,6 +78,7 @@
+ obj-$(CONFIG_CODA_FS)		+= coda/
+ obj-$(CONFIG_MINIX_FS)		+= minix/
+ obj-$(CONFIG_FAT_FS)		+= fat/
++obj-$(CONFIG_EXFAT_FS)		+= exfat/
+ obj-$(CONFIG_BFS_FS)		+= bfs/
+ obj-$(CONFIG_ISO9660_FS)	+= isofs/
+ obj-$(CONFIG_HFSPLUS_FS)	+= hfsplus/ # Before hfs to find wrapped HFS+
+--- a/fs/Kconfig
++++ b/fs/Kconfig
+@@ -102,6 +102,13 @@
+ menu "DOS/FAT/NT Filesystems"
+ 
+ source "fs/fat/Kconfig"
++
++config EXFAT_FS
++	bool "Samsung exFAT filesystem support (fs/exfat)"
++	select NLS
++	select NLS_UTF8
++	help
++	  Samsung's exFAT driver shipped in fs/exfat but not wired into the build.
+ source "fs/ntfs/Kconfig"
+ 
+ endmenu
