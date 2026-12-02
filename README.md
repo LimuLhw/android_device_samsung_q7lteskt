@@ -1,4 +1,4 @@
-# TWRP 7.1.2 for Samsung Galaxy W (SM-T255S, q7lteskt)
+# TWRP 3.7.1 for Samsung Galaxy W (SM-T255S, q7lteskt)
 
 [한국어](#한국어) · [English](#english)
 
@@ -17,7 +17,7 @@
 
 ### 동작 확인된 기능
 - 부팅, 터치, 파티션 마운트(System / Data / Cache / EFS / Preload)
-- 백업 / 복원, `/cache` 초기화
+- 백업 / 복원, 초기화
 - 외장 SD 카드 (FAT32, exFAT)
 - adb shell (root)
 - 재부팅: 시스템 / 리커버리 / 다운로드 모드, 전원 끄기
@@ -40,7 +40,7 @@
 
 ## English
 
-TWRP 7.1.2 device tree for the Samsung SM-T255S (Galaxy W, `q7lteskt`, Korean SKT LTE model).
+TWRP 3.7.1 device tree for the Samsung SM-T255S (Galaxy W, `q7lteskt`, Korean SKT LTE model).
 
 ### Device
 | | |
