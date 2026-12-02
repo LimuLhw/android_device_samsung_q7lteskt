@@ -11,7 +11,7 @@
 ### 기기 정보
 | 항목 | 값 |
 |---|---|
-| SoC | Qualcomm MSM8926 (Snapdragon 400, 플랫폼 `msm8226`), 32-bit ARM |
+| SoC | Qualcomm MSM8926 (Snapdragon 400), 32-bit ARM |
 | 화면 | 720 x 1280 |
 | recovery 파티션 | 10,485,760 바이트 (이미지 + 푸터가 이 크기 이하여야 함) |
 
@@ -45,7 +45,7 @@ TWRP 7.1.2 device tree for the Samsung SM-T255S (Galaxy W, `q7lteskt`, Korean SK
 ### Device
 | | |
 |---|---|
-| SoC | Qualcomm MSM8926 (Snapdragon 400, platform `msm8226`), 32-bit ARM |
+| SoC | Qualcomm MSM8926 (Snapdragon 400), 32-bit ARM |
 | Display | 720 x 1280 |
 | Recovery partition | 10,485,760 bytes (image + footer must fit) |
 
